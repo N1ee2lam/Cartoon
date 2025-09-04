@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Baba – Jumping Cartoon with Music</title>
+    <style>
+        :root {
+            --bg1: #0b1b3a;
+            --bg2: #1f3c88;
+            --ground: #2b4c7e;
+            --accent: #ffd166;
+            --white: #fff;
+            --card: #0f2452;
+            --btn: #ffe082;
+            --btnTxt: #2b2b2b;
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            background: radial-gradient(70% 70% at 50% 20%, var(--bg2), var(--bg1));
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+            color: var(--white);
+        }
+
+        .wrap {
+            width: min(92vw, 760px);
+            display: grid;
+            gap: 12px;
+        }
+
+        .topbar {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .title {
+            font-weight: 700;
+            letter-spacing: .4px
+        }
+
+        .controls {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap
+        }
+
+        button {
+            appearance: none;
+            border: 0;
+            border-radius: 999px;
+            padding: .6rem .95rem;
+            background: var(--btn);
+            color: var(--btnTxt);
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+        }
+
+        button:active {
+            transform: translateY(1px)
+        }
+
+        .hint {
+            font-size: .9rem;
+            opacity: .85
+        }
+
+        canvas {
+            width: 100%;
+            aspect-ratio: 16/9;
+            border-radius: 18px;
+            display: block;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
+            background: linear-gradient(#0b1b3a 0%, #153061 60%);
+        }
+
+        .card {
+            background: rgba(255, 255, 255, .06);
+            border: 1px solid rgba(255, 255, 255, .1);
+            padding: 12px 14px;
+            border-radius: 14px;
+            backdrop-filter: blur(6px);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <div class="topbar">
+            <div class="title">🧘‍♂️ Baba Jump – Cartoon + Music</div>
+            <div class="controls">
+                <button id="btnJump">Jump (Space)</button>
+                <button id="btnMusic">Start Music</button>
+                <button id="btnPause">Pause Game</button>
+            </div>
+        </div>
+        <canvas id="scene" width="1280" height="720" aria-label="Jumping Baba Canvas"></canvas>
+        <div class="card hint">
+            Tip: Space / Tap / Click se **jump**. Music ko Start/Stop se control karein. Mobile par screen tap se bhi
+            jump hoga.
+        </div>
+    </div>
+
+    <script>
+        /* ========= Canvas Setup ========= */
+        const canvas = document.getElementById('scene');
+        const ctx = canvas.getContext('2d');
+        let W = canvas.width, H = canvas.height;
+
+        function resizeCanvas() {
+            const ratio = 16 / 9;
+            // Canvas element CSS se scale hota hai; internal res fix:
+            const width = canvas.clientWidth;
+            const height = Math.round(width / ratio);
+            canvas.style.height = height + "px";
+        }
+        new ResizeObserver(resizeCanvas).observe(canvas);
+        resizeCanvas();
+
+        /* ========= World / Physics ========= */
+        const GROUND_Y = H - 110;     // ground baseline
+        let time = 0;
+        let paused = false;
+
+        const world = {
+            gravity: 0.65,
+            baba: {
+                x: W * 0.28,
+                y: GROUND_Y,
+                vy: 0,
+                w: 90,
+                h: 140,
+                jumping: false,
+                blinkT: 0
+            },
+            clouds: Array.from({ length: 6 }, (_, i) => ({
+                x: Math.random() * W, y: 60 + Math.random() * 220, r: 30 + Math.random() * 40, s: .2 + .4 * Math.random()
+            })),
+            stars: Array.from({ length: 80 }, () => ({
+                x: Math.random() * W, y: Math.random() * H * .7, a: Math.random(), sp: .005 + Math.random() * .01
+            }))
+        };
+
+        function jump() {
+            if (!world.baba.jumping) {
+                world.baba.vy = -14;
+                world.baba.jumping = true;
+            }
+        }
+
+        /* ========= Input ========= */
+        document.getElementById('btnJump').onclick = jump;
+        document.getElementById('btnPause').onclick = () => paused = !paused;
+        window.addEventListener('keydown', e => {
+            if (e.code === 'Space') { e.preventDefault(); jump(); }
+            if (e.code === 'KeyP') { paused = !paused; }
+        });
+        ['pointerdown', 'touchstart'].forEach(evt => {
+            canvas.addEventListener(evt, () => jump(), { passive: true });
+        });
+
+        /* ========= Drawing Helpers ========= */
+        function roundRect(c, x, y, w, h, r) {
+            c.beginPath();
+            c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r);
+            c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r);
+            c.arcTo(x, y, x + w, y, r); c.closePath();
+        }
+
+        function drawBackground() {
+            // stars twinkle
+            world.stars.forEach(s => {
+                s.a = 0.5 + 0.5 * Math.sin((time * s.sp * 200) + s.x);
+                ctx.globalAlpha = s.a * 0.7;
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(s.x, s.y, 2, 2);
+            });
+            ctx.globalAlpha = 1;
+
+            // moon
+            ctx.fillStyle = "#ffed9b";
+            ctx.beginPath(); ctx.arc(W - 140, 120, 55, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#0b1b3a";
+            ctx.beginPath(); ctx.arc(W - 120, 110, 55, 0, Math.PI * 2); ctx.fill();
+
+            // clouds
+            world.clouds.forEach(cl => {
+                cl.x -= cl.s; if (cl.x < -120) { cl.x = W + 120; cl.y = 60 + Math.random() * 220; }
+                ctx.fillStyle = "rgba(255,255,255,.14)";
+                ctx.beginPath();
+                ctx.arc(cl.x, cl.y, cl.r, 0, Math.PI * 2);
+                ctx.arc(cl.x + cl.r * 0.9, cl.y + 5, cl.r * 0.8, 0, Math.PI * 2);
+                ctx.arc(cl.x - cl.r * 0.9, cl.y + 10, cl.r * 0.7, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // ground
+            const grd = ctx.createLinearGradient(0, GROUND_Y, 0, H);
+            grd.addColorStop(0, "#2b4c7e"); grd.addColorStop(1, "#203a66");
+            ctx.fillStyle = grd; ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+            // ground shimmer
+            ctx.strokeStyle = "rgba(255,255,255,.08)";
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 5; i++) {
+                ctx.beginPath();
+                ctx.moveTo(20, GROUND_Y + 20 + i * 15);
+                ctx.quadraticCurveTo(W * 0.4, GROUND_Y + 10 + i * 15, W - 20, GROUND_Y + 30 + i * 15);
+                ctx.stroke();
+            }
+        }
+
+        function drawBaba(b) {
+            const x = b.x, y = b.y, w = b.w, h = b.h;
+
+            // shadow
+            const shw = 70;
+            ctx.fillStyle = "rgba(0,0,0,.35)";
+            ctx.beginPath();
+            ctx.ellipse(x + w * 0.1, GROUND_Y + 6, shw, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // body robe
+            ctx.fillStyle = "#f4f7ff";
+            roundRect(ctx, x - w * 0.3, y - h * 0.2, w * 0.8, h * 0.9, 18);
+            ctx.fill();
+
+            // sash
+            ctx.fillStyle = "#ffd166";
+            roundRect(ctx, x - w * 0.3, y + h * 0.25, w * 0.8, 16, 8); ctx.fill();
+
+            // arms
+            ctx.fillStyle = "#ffe0bd";
+            roundRect(ctx, x - w * 0.33, y + h * 0.1, 16, 40, 8); ctx.fill();
+            roundRect(ctx, x + w * 0.35 - 16, y + h * 0.1, 16, 40, 8); ctx.fill();
+
+            // head
+            ctx.fillStyle = "#ffe0bd";
+            ctx.beginPath(); ctx.ellipse(x, y - h * 0.35, 34, 38, 0, 0, Math.PI * 2); ctx.fill();
+
+            // turban
+            ctx.fillStyle = "#8e44ad";
+            ctx.beginPath(); ctx.ellipse(x, y - h * 0.47, 50, 26, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#a569bd";
+            ctx.beginPath(); ctx.ellipse(x - 10, y - h * 0.50, 20, 12, 0, 0, Math.PI * 2); ctx.fill();
+
+            // beard
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.moveTo(x - 30, y - h * 0.30);
+            ctx.quadraticCurveTo(x, y - h * 0.15, x + 30, y - h * 0.30);
+            ctx.quadraticCurveTo(x, y - h * 0.02, x - 30, y - h * 0.30);
+            ctx.fill();
+
+            // eyes (blink)
+            world.baba.blinkT = (world.baba.blinkT + 1) % 180;
+            const blinking = world.baba.blinkT > 170; // quick blink
+            ctx.strokeStyle = "#2b2b2b"; ctx.lineWidth = 2;
+            ctx.beginPath();
+            if (blinking) {
+                ctx.moveTo(x - 12, y - h * 0.38); ctx.lineTo(x - 4, y - h * 0.38);
+                ctx.moveTo(x + 4, y - h * 0.38); ctx.lineTo(x + 12, y - h * 0.38);
+            } else {
+                ctx.arc(x - 8, y - h * 0.40, 3, 0, Math.PI * 2);
+                ctx.moveTo(x + 8, y - h * 0.40); ctx.arc(x + 8, y - h * 0.40, 3, 0, Math.PI * 2);
+            }
+            ctx.stroke();
+
+            // gentle halo
+            const halo = ctx.createRadialGradient(x, y - h * 0.5, 5, x, y - h * 0.5, 80);
+            halo.addColorStop(0, "rgba(255,255,255,.35)");
+            halo.addColorStop(1, "rgba(255,255,255,0)");
+            ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(x, y - h * 0.5, 80, 0, Math.PI * 2); ctx.fill();
+        }
+
+        /* ========= Update Loop ========= */
+        function step() {
+            if (!paused) {
+                time += 1 / 60;
+
+                // physics
+                const b = world.baba;
+                b.vy += world.gravity;
+                b.y += b.vy;
+
+                if (b.y >= GROUND_Y) {
+                    b.y = GROUND_Y; b.vy = 0; b.jumping = false;
+                }
+            }
+
+            // draw
+            ctx.clearRect(0, 0, W, H);
+            drawBackground();
+            drawBaba(world.baba);
+
+            requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+
+        /* ========= Music (WebAudio API) ========= */
+        let audio = {
+            ctx: null, master: null, running: false, t: 0, id: null
+        };
+
+        function startMusic() {
+            if (audio.running) return;
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audio.ctx = audio.ctx || new AudioContext();
+            const ctxA = audio.ctx;
+
+            audio.master = ctxA.createGain(); audio.master.gain.value = 0.15;
+            audio.master.connect(ctxA.destination);
+
+            const tempo = 92; // bpm
+            const beat = 60 / tempo;
+
+            // Simple scale and chord progression
+            const scale = [0, 2, 4, 7, 9, 12].map(n => 220 * Math.pow(2, n / 12)); // A minor-ish
+
+            function note(time, freq, dur, type = 'sine', vol = 0.2) {
+                const o = ctxA.createOscillator();
+                const g = ctxA.createGain();
+                o.type = type; o.frequency.value = freq;
+                g.gain.value = 0; g.connect(audio.master);
+                o.connect(g); o.start(time);
+                g.gain.linearRampToValueAtTime(vol, time + 0.01);
+                g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+                o.stop(time + dur + 0.02);
+            }
+
+            function kick(time) {
+                const o = ctxA.createOscillator();
+                const g = ctxA.createGain();
+                o.type = 'sine'; o.frequency.setValueAtTime(120, time);
+                o.frequency.exponentialRampToValueAtTime(40, time + 0.18);
+                g.gain.setValueAtTime(0.6, time);
+                g.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+                o.connect(g); g.connect(audio.master); o.start(time); o.stop(time + 0.2);
+            }
+
+            function hat(time) {
+                const o = ctxA.createOscillator(), g = ctxA.createGain();
+                o.type = 'square'; o.frequency.setValueAtTime(8000, time);
+                g.gain.setValueAtTime(0.05, time);
+                g.gain.exponentialRampToValueAtTime(0.0001, time + 0.03);
+                o.connect(g); g.connect(audio.master); o.start(time); o.stop(time + 0.04);
+            }
+
+            const startT = ctxA.currentTime + 0.05;
+
+            function scheduleBar(barIdx) {
+                const t0 = startT + barIdx * 4 * beat;
+                // drums
+                for (let i = 0; i < 4; i++) {
+                    kick(t0 + i * beat);
+                    hat(t0 + i * beat + beat * 0.5);
+                }
+                // melody (8 notes per bar)
+                for (let i = 0; i < 8; i++) {
+                    const f = scale[(i + barIdx) % scale.length];
+                    note(t0 + i * (beat / 2), f, beat / 2, (i % 4 === 0 ? 'triangle' : 'sine'), 0.18);
+                }
+            }
+
+            let bar = 0;
+            function loop() {
+                // schedule a couple bars ahead
+                scheduleBar(bar++);
+                scheduleBar(bar++);
+                audio.id = setTimeout(loop, beat * 1000 * 8); // every 2 bars
+            }
+            loop();
+            audio.running = true;
+            document.getElementById('btnMusic').textContent = "Stop Music";
+        }
+
+        function stopMusic() {
+            if (!audio.running) return;
+            if (audio.id) clearTimeout(audio.id);
+            audio.master && audio.master.disconnect();
+            // Close is optional; some browsers disallow multiple create/close quickly.
+            audio.running = false;
+            document.getElementById('btnMusic').textContent = "Start Music";
+        }
+
+        document.getElementById('btnMusic').addEventListener('click', () => {
+            // Autoplay policy: must be triggered by user gesture
+            if (!audio.running) startMusic(); else stopMusic();
+        });
+
+        /* Make sure canvas size vars W,H stay in sync if window resizes (for math) */
+        window.addEventListener('resize', () => { W = canvas.width; H = canvas.height; });
+    </script>
+</body>
+
+</html>
